@@ -14,6 +14,7 @@ COPY --chown=node:node public ./public
 COPY --chown=node:node src ./src
 COPY --chown=node:node scripts ./scripts
 COPY --chown=node:node migrations ./migrations
+COPY --chown=node:node drizzle ./drizzle
 COPY --chown=node:node wrangler.jsonc tsconfig.json tsconfig.client.json ./
 RUN mkdir -p .wrangler/state .wrangler/config .wrangler/logs \
     && chown -R node:node /app

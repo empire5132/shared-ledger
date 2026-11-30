@@ -68,25 +68,37 @@ docker compose up -d --wait
 ```text
 Dockerfile / compose.yaml  本機容器與 D1 持久化設定
 .dockerignore              排除本機秘密與資料
-public/                    三頁正式 HTML、共用 styles.css
-src/client/app.ts          三頁互動、表單、API、工作階段及同步
-src/server/index.ts        Worker 入口、HTTP API、權限檢查
+public/                    三頁 HTML 模板、共用 partials/ 與 styles.css
+src/client/app.ts          啟動與同步協調
+src/client/home.ts         首頁記帳與預覽
+src/client/records.ts      歷史列表與帳目編輯
+src/client/settings.ts     分類、幣別與期初設定
+src/client/shared.ts       API、共用對話框與前端狀態
+src/shared/                資料型別、驗證限制與錯誤類型
+src/server/index.ts        Worker 入口、HTTP 路由與權限檢查
+src/server/session-routes.ts  解鎖、鎖定與嘗試次數限制
+src/server/settings-routes.ts 稱呼與期初餘額
+src/server/exports.ts      JSON 備份與 CSV 匯出
+src/server/http.ts         HTTP 回應與請求解析
 src/server/ledger.ts       記帳與設定服務、D1 存取
 src/server/calculation.ts  BigInt 分子／分母、貨幣取位
 src/server/auth.ts         密碼與 Cookie 工作階段
 src/server/mcp.ts          Sites MCP 入口（本機預設關閉）
-migrations/                資料表與初始設定
+migrations/                舊本機 DB 升級歷史（保留，不重寫）
+drizzle/                   本機與 Sites 共用的新 schema migration
+db/schema.ts               schema 定義
 scripts/                   建置、初始化、改密碼、備份還原
 tests/                     計算及 API 整合測試
 design/                    原始三頁靜態設計稿
 .dev.vars                  本機秘密值，不提交 Git
 .dev.vars.example          可提交的設定名稱範本
 .wrangler/state/           本機 D1 資料，不提交 Git
-dist/server/index.js       建置產物，不手動編輯
-.openai/hosting.example.json  Sites 設定範本，尚無正式 project_id
+dist/server/index.js       Worker 建置產物，不手動編輯
+dist/client/               已展開共用片段的三頁 HTML 與前端資產
+.openai/hosting.example.json  新 Site 的部署設定範本
 ```
 
-原資料夾根目錄的三個 HTML 也暫時保留作為既有檔案網址相容的靜態稿；可執行網站以 `public/` 為準。
+原始設計稿僅保留在 `design/`。正式頁面來源是 `public/` 的三個模板，共用片段位於 `public/partials/`；建置會輸出完整頁面至 `dist/client/` 並嵌入 Worker，請勿直接用 file:// 開啟模板。
 
 ## 資料表總覽
 
@@ -118,7 +130,7 @@ Sites 正式 migration 的執行紀錄由平台管理；不要假設它與本機
 
 - 份數以整數保存，例如 1：2；計算用 BigInt 分子／分母，畫面顯示 33%／67% 不參與計算。
 - 原幣金額、匯率以十進位字串保存，最多六位小數。先精確換算、以 half-up 取台幣分，再分攤；A 的份額 half-up 取分，B 為總額扣 A。這是固定尾差規則，不等同試算表只在最後取位。
-- 預設「Alice 全出／Bob 全出」以兩人目前稱呼顯示，手動自訂的分類名稱則保留。舊帳分類名稱維持建立時的快照。
+- 既有的「Alice 全出／Bob 全出」自動名稱分類以兩人目前稱呼顯示，手動自訂的分類名稱則保留。舊帳分類名稱維持建立時的快照。
 - 每筆保存分類名稱、份數、匯率與分攤結果。分類改名／停用／改份數或匯率更新，不改舊帳、不改現有欠款，也不建立修正 row。
 - 改金額沿用當筆舊設定；明確更換分類或幣別才採用目前設定。
 - 欠款＝期初＋全部未刪除帳目的 impact_cents，直接加總，不另存易失去同步的餘額快取。正數 B 欠 A，負數 A 欠 B。
@@ -160,17 +172,17 @@ pnpm build
 pnpm typecheck
 pnpm test
 pnpm test:runtime
+pnpm test:sites
+pnpm test:migrations
 ```
 
-CI 執行同樣的建置、型別檢查與測試。16 項單元／API 測試使用記憶體 SQLite，test:runtime 另以真正的本機 D1 執行登入、寫入、快照、修改、刪除與餘額驗證，使用獨立暫存 DB，不碰使用者資料。無需真實帳目或密碼即可測試。
+CI 執行同樣的建置、型別檢查與測試。單元／API 測試使用記憶體 SQLite，同步控制另有獨立測試，test:runtime 另以真正的本機 D1 執行登入、寫入、快照、修改、刪除與餘額驗證，使用獨立暫存 DB，不碰使用者資料。無需真實帳目或密碼即可測試。
 
 ## Sites 部署
 
-目前已提供本機與 Docker 執行方式，尚未建立正式 Site 或發布正式網站網址。
+此專案已部署至 Sites，並提供本機與 Docker 執行方式。各環境使用獨立資料庫；修改原始碼不會自動更新正式站。
 
-`pnpm build` 產生有 `fetch` 入口的 Worker ES module，並將三頁及前端資產嵌入其中。部署時由 Sites 註冊正式 project_id、建立 `.openai/hosting.json`、綁定 D1 `DB`、套用 migrations，設定正式 secrets 與 APP_ORIGIN，再透過 Sites 發布流程驗證。不要把 `wrangler.jsonc` 的本機 database_id 當作正式資料庫 ID，也不要直接以 Wrangler deploy 取代 Sites 流程。
-
-MCP 工具須在正式 Sites 連接後驗證；網站表單與 MCP 共用 ledger 服務。只有部署在 Sites 認證代理後方才能信任平台身分標頭；單獨自架時保持 MCP 關閉。瀏覽器共用密碼 Cookie 與 MCP 平台身分是兩種獨立授權。
+部署設定、建置、D1 初始化與 MCP 授權的完整流程統一記錄於 [SITES_DEPLOYMENT.md](SITES_DEPLOYMENT.md)。新使用者應建立自己的 Site 與秘密設定，不能沿用別人的正式資料庫或密碼。
 
 ## GitHub 展示
 
@@ -190,7 +202,7 @@ GitHub MCP 是 agent 操作 GitHub 的連線，不會開啟此帳本的 Sites MC
 
 頁面顯示匯率來源、資料日期及抓取時間，超過七天會提醒；最新可取得日資料不保證是今日或即時報價。抓取逾時、來源失敗或格式異常時不更新資料。手動編輯仍可用，會清除央行來源標記及日期。更新匯率不重算舊帳，不改變現行欠款；之後新增帳目保存新的匯率快照。
 
-新增欄位由 migration 建立；既有本機環境請重新執行啟動器（會自動套用 migrations），或執行 `pnpm db:migrate` 後重啟。備份保留來源欄位，舊版備份缺少欄位時以 NULL 還原。Sites 正式部署仍須另行驗證後端對來源的連線。
+新增欄位由 migration 建立；既有本機環境請重新執行啟動器（會自動套用 migrations），或執行 `pnpm db:migrate` 後重啟。備份保留來源欄位，舊版備份缺少欄位時以 NULL 還原。匯率失敗時保留原值；部署後的來源連線檢查見 SITES_DEPLOYMENT.md。
 
 ## 分類識別碼
 
@@ -202,8 +214,16 @@ migration `0004_numeric_category_ids.sql` 依原分類順序建立數字映射�
 
 ## Sites 部署準備
 
-Sites 的建置、正式 D1 schema、環境設定及維運限制見 [SITES_DEPLOYMENT.md](SITES_DEPLOYMENT.md)。正式 schema 使用 `db/schema.ts` 與 `drizzle/`，本機既有 `migrations/` 不變。執行 `pnpm build:sites` 建置，`pnpm test:sites` 驗證空的正式 schema 初始化及記帳流程。
+Sites 的建置、正式 D1 schema、環境設定及維運限制見 [SITES_DEPLOYMENT.md](SITES_DEPLOYMENT.md)。本機與正式環境共同使用 `db/schema.ts` 與 `drizzle/`；本機既有 `migrations/` 保留供舊 DB 升級。執行 `pnpm build:sites` 建置，`pnpm test:sites` 驗證空的正式 schema 初始化及記帳流程。
 
 ## 搜尋新增幣別
 
 設定頁新增幣別可用中文名稱、三碼代碼或常見別名（例如「韓幣」）搜尋內建 22 種外幣清單。選取後自動帶入代碼與名稱，已新增幣別不再列入選項；選「其他幣別」可手動輸入三碼代碼與名稱。匯率仍需填寫，新增後可視來源支援情況使用「自動抓取」。清單收錄不代表央行 API 一定提供該幣別匯率。既有幣別仍從列表調整，代碼固定；新增時輸入既有代碼會提示，避免覆寫既有設定。
+
+## 新帳本預設分類
+
+新帳本只建立「餐飲」「日用品」「房租」，不再預設建立兩個全出分類。既有分類與帳目不會刪除或停用，舊全出分類的自動名稱仍相容。需要時可自行新增 1：0 或 0：1 分攤的分類。Sites 首次初始化與全新本機／Docker DB 均採此預設；本機歷史 SQL 保持不變。`scripts/migrate-local.mjs` 對新 DB 直接套用共用的 `drizzle/`，初始資料與 Sites 一樣由 `ensureLedger()` 建立；舊 DB 先完成歷史 migration，核對欄位與外鍵後登記共用 schema 基準，再套用後續 migration，不刪除或重建應用資料。
+
+## 重構後的共用邏輯
+
+HTTP 與 MCP 共用 `getConfig()` 讀取及解析設定。份數驗證集中於 `src/shared/shares.ts`，供前後端共用。前端刷新由 `src/client/refresh.ts` 合併並行的背景讀取；儲存後若有舊讀取進行中，會排入下一次刷新，避免顯示儲存前的結果。`pnpm test:migrations` 使用獨立暫存 D1 驗證全新初始化、舊 DB 銜接及重跑時資料不變。

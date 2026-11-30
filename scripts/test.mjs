@@ -2,7 +2,7 @@ import { build } from "esbuild";
 import { mkdir } from "node:fs/promises";
 import { spawnSync } from "node:child_process";
 await mkdir(".wrangler/tests", { recursive: true });
-const files = ["tests/calculation.test.ts", "tests/api.test.ts", "tests/exchange-rates.test.ts", "tests/category-migration.test.ts"];
+const files = ["tests/calculation.test.ts", "tests/api.test.ts", "tests/exchange-rates.test.ts", "tests/category-migration.test.ts", "tests/refresh.test.ts"];
 await build({
   entryPoints: files,
   outdir: ".wrangler/tests",

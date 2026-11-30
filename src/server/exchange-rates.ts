@@ -1,5 +1,6 @@
 import type { Env } from "./auth";
-import { ApiError } from "./ledger";
+import { ApiError } from "../shared/errors";
+import { limits } from "../shared/limits";
 import { decimal } from "./calculation";
 
 export const CBC_URL = "https://cpx.cbc.gov.tw/API/DataAPI/Get?FileName=BP01D01";
@@ -12,28 +13,35 @@ function positive(value: unknown): [bigint, bigint] | null {
   } catch { return null; }
 }
 function rateString(n: bigint, d: bigint) {
-  const rounded = (n * 1000000n + d / 2n) / d;
+  const precision = 10n ** BigInt(limits.decimalFraction);
+  const rounded = (n * precision + d / 2n) / d;
   if (rounded <= 0n) return null;
-  const value = `${rounded / 1000000n}.${String(rounded % 1000000n).padStart(6, "0")}`;
+  const value = `${rounded / precision}.${String(rounded % precision).padStart(limits.decimalFraction, "0")}`;
   return positive(value) ? value.replace(/\.?0+$/, "") : null;
 }
-export function parseRates(payload: any, codes: string[]): { quotes: Quote[]; skipped: string[]; date: string } {
-  const columns = payload?.data?.structure?.Table1;
-  const rows = payload?.data?.dataSets;
+function record(value: unknown): Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown> : {};
+}
+export function parseRates(payload: unknown, codes: string[]): { quotes: Quote[]; skipped: string[]; date: string } {
+  const data = record(record(payload).data);
+  const columns = record(data.structure).Table1;
+  const rows = data.dataSets;
   if (!Array.isArray(columns) || !Array.isArray(rows)) throw new Error("Unexpected CBC format");
-  const pairs = columns.map((column: any) =>
-    typeof column?.data === "string" ? column.data.trim().match(/([A-Z]{3})\/([A-Z]{3})$/)?.slice(1) : undefined,
-  );
+  const pairs = columns.map((column: unknown) => {
+    const label = record(column).data;
+    return typeof label === "string" ? label.trim().match(/([A-Z]{3})\/([A-Z]{3})$/)?.slice(1) : undefined;
+  });
   const twdIndex = pairs.findIndex((p: string[] | undefined) => p?.[0] === "NTD" && p[1] === "USD");
   if (twdIndex < 0) throw new Error("Missing TWD column");
   // Use a single observation date for cross rates. Never fall back to an ancient
   // observation for discontinued or temporarily unavailable currencies.
-  const row = rows.filter((r: any) => Array.isArray(r) && /^\d{8}$/.test(r[0]) && positive(r[twdIndex + 1]))
-    .sort((a: any, b: any) => b[0].localeCompare(a[0]))[0];
+  const row = rows.filter((r: unknown): r is [string, ...unknown[]] => Array.isArray(r) && typeof r[0] === "string" && /^\d{8}$/.test(r[0]) && !!positive(r[twdIndex + 1]))
+    .sort((a, b) => b[0].localeCompare(a[0]))[0];
   if (!row) throw new Error("Missing dated rates");
-  const date = `${row[0].slice(0,4)}-${row[0].slice(4,6)}-${row[0].slice(6,8)}`;
+  const date = `${row[0].slice(0, 4)}-${row[0].slice(4, 6)}-${row[0].slice(6, 8)}`;
   const parsedDate = new Date(date + "T00:00:00Z");
-  if (!Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0,10) !== date || parsedDate.getTime() > Date.now() + 86400000)
+  if (!Number.isFinite(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date || parsedDate.getTime() > Date.now() + 86400000)
     throw new Error("Invalid observation date");
   const [tn, td] = positive(row[twdIndex + 1])!;
   const quotes: Quote[] = [], skipped: string[] = [];
@@ -55,7 +63,7 @@ export function parseRates(payload: any, codes: string[]): { quotes: Quote[]; sk
   return { quotes, skipped, date };
 }
 export async function refreshRates(env: Env) {
-  const currencies = await env.DB.prepare("SELECT code FROM currencies WHERE active=1 AND code<>'TWD'").all<{code: string}>();
+  const currencies = await env.DB.prepare("SELECT code FROM currencies WHERE active=1 AND code<>'TWD'").all<{ code: string }>();
   if (!currencies.results.length) throw new ApiError(400, "沒有可更新的外幣，請先新增幣別。");
   let result: ReturnType<typeof parseRates>;
   try {

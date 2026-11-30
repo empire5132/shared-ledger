@@ -1,0 +1,32 @@
+    <dialog id="unlock-dialog">
+      <form id="unlock-form">
+        <h2>解鎖共同帳本</h2>
+        <p class="muted">兩人使用同一組密碼，不需要帳號。</p>
+        <label for="password">共用密碼</label
+        ><input
+          id="password"
+          type="password"
+          autocomplete="current-password"
+          required
+        /><label class="check"
+          ><input id="remember" type="checkbox" checked />記住這台裝置 30
+          天</label
+        >
+        <div class="dialog-actions">
+          <button class="secondary" type="button" data-close>取消</button
+          ><button class="primary">解鎖編輯</button>
+        </div>
+        <p id="unlock-error" class="notice error" role="alert" hidden></p>
+      </form>
+    </dialog>
+    <dialog id="editor">
+      <form id="editor-form">
+        <h2 id="editor-title"></h2>
+        <div id="editor-fields"></div>
+        <div class="dialog-actions">
+          <button class="secondary" type="button" data-close>取消</button
+          ><button class="primary" id="save">儲存</button>
+        </div>
+        <p id="editor-error" class="notice error" role="alert" hidden></p>
+      </form>
+    </dialog>

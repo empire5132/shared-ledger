@@ -1,3 +1,4 @@
+import { renderPage } from "./render-pages.mjs";
 import { build } from "esbuild";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 await mkdir("src/generated", { recursive: true });
@@ -24,9 +25,13 @@ for (const name of [
     type: name.endsWith(".css")
       ? "text/css; charset=utf-8"
       : "text/html; charset=utf-8",
-    body: await readFile("public/" + name, "utf8"),
+    body: name.endsWith(".html") ? await renderPage(name) : await readFile("public/" + name, "utf8"),
   };
 assets["/"] = assets["/index.html"];
+await mkdir("dist/client", {recursive: true});
+for (const [path, asset] of Object.entries(assets)) {
+  if (path !== "/") await writeFile("dist/client" + path, asset.body);
+}
 await writeFile(
   "src/generated/assets.ts",
   "export const assets: Record<string,{type:string;body:string}> = " +

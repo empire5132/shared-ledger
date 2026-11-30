@@ -96,14 +96,15 @@ describe("ledger API", () => {
     const state = await (await request('/api/state')).json() as any;
     assert.equal(state.settings.name_a,'Alice');
     assert.equal(state.cents,0);
-    assert.equal(state.categories.length,5);
+    assert.equal(state.categories.length,3);
+    assert.ok(state.categories.every((category:any)=>category.name_mode === "custom"));
     await login();
     await request('/api/settings','PATCH',{name_a:'Alex',name_b:'Sam'});
     const category = await (await request('/api/categories','POST',{name:'交通',shares_a:1,shares_b:1})).json() as any;
     assert.equal((await request('/api/entries','POST',{...input(),category_id:category.id})).status,201);
     const again = await (await request('/api/state')).json() as any;
     assert.equal(again.settings.name_a,'Alex');
-    assert.equal(again.categories.length,6);
+    assert.equal(again.categories.length,4);
     assert.equal(again.cents,150000);
     assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
   });
@@ -334,6 +335,35 @@ describe("ledger API", () => {
     env.EDIT_PASSWORD_HASH = original;
     await request("/api/logout", "POST", {});
     assert.equal((await request("/api/entries", "POST", input())).status, 401);
+  });
+  it("returns validation errors as 400 but hides unexpected failures regardless of their wording", async () => {
+    await login();
+    for (const data of [{ ...input(), amount: "NaN" }, { ...input(), payer: "X" }]) {
+      assert.equal((await request("/api/entries", "POST", data)).status, 400);
+    }
+    assert.equal((await request("/api/categories", "POST", { name: "invalid", shares_a: 0, shares_b: 0 })).status, 400);
+    mock.method(console, "error", () => {});
+    mock.method(env.DB, "prepare", () => { throw Error("資料庫金額欄位錯誤，不應回傳訪客"); });
+    const failed = await request("/api/state");
+    assert.equal(failed.status, 500);
+    assert.deepEqual(await failed.json(), { error: "服務暫時無法完成操作，請稍後重試。" });
+  });
+  it("uses shared validation in authenticated MCP writes and advertises matching limits", async () => {
+    env.SITES_MCP_ENABLED = "true";
+    env.MCP_EDITOR_ID = "test-owner";
+    const call = async (method: string, params?: object) => (await worker.fetch(new Request("http://localhost:8787/mcp", {
+      method: "POST", headers: { "oai-authenticated-user-id": "test-owner" },
+      body: JSON.stringify({ id: 1, method, params }),
+    }), env)).json() as Promise<any>;
+    const tools = await call("tools/list");
+    const schema = tools.result.tools.find((tool: any) => tool.name === "save_entry").inputSchema;
+    assert.equal(schema.properties.memo.maxLength, 500);
+    const invalid = await call("tools/call", { name: "save_entry", arguments: { ...input(), amount: "NaN" } });
+    assert.equal(invalid.result.isError, true);
+    const saved = await call("tools/call", { name: "save_entry", arguments: input() });
+    assert.ok(JSON.parse(saved.result.content[0].text).id);
+    const malformed = await call("tools/call", { name: "save_entry", arguments: [] });
+    assert.equal(malformed.result.isError, true);
   });
   it("limits password guesses and rejects forged local MCP identities", async () => {
     for (let i = 0; i < 10; i++)

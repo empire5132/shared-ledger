@@ -1,25 +1,8 @@
 <!doctype html>
 <html lang="zh-Hant">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>一起記｜共同帳本</title>
-    <link rel="stylesheet" href="/styles.css" />
-  </head>
+  <!-- include:head -->
   <body data-page="records">
-    <header>
-      <div class="brand">
-        <span class="logo">↔</span>
-        <div>一起記<small>OUR SHARED LEDGER</small></div>
-      </div>
-      <nav aria-label="主導覽">
-        <a href="/">首頁</a><a href="/records.html">紀錄</a
-        ><a href="/settings.html">設定</a>
-      </nav>
-      <div class="lock-bar">
-        <button class="unlock" id="unlock">解鎖編輯</button>
-      </div>
-    </header>
+    <!-- include:header -->
     <main>
       <div id="message" class="notice" role="status" hidden></div>
       <div class="heading">
@@ -52,42 +35,9 @@
         <div id="records"></div>
         <p class="note">更早紀錄仍計入欠款，可透過 MCP 或完整匯出查詢。</p>
       </section>
-      <footer>
-        <span>一起記 · 兩個人的生活帳本</span><span id="sync">尚未同步</span>
-      </footer>
+      <!-- include:footer -->
     </main>
-    <dialog id="unlock-dialog">
-      <form id="unlock-form">
-        <h2>解鎖共同帳本</h2>
-        <p class="muted">兩人使用同一組密碼，不需要帳號。</p>
-        <label for="password">共用密碼</label
-        ><input
-          id="password"
-          type="password"
-          autocomplete="current-password"
-          required
-        /><label class="check"
-          ><input id="remember" type="checkbox" checked />記住這台裝置 30
-          天</label
-        >
-        <div class="dialog-actions">
-          <button class="secondary" type="button" data-close>取消</button
-          ><button class="primary">解鎖編輯</button>
-        </div>
-        <p id="unlock-error" class="notice error" role="alert" hidden></p>
-      </form>
-    </dialog>
-    <dialog id="editor">
-      <form id="editor-form">
-        <h2 id="editor-title"></h2>
-        <div id="editor-fields"></div>
-        <div class="dialog-actions">
-          <button class="secondary" type="button" data-close>取消</button
-          ><button class="primary" id="save">儲存</button>
-        </div>
-        <p id="editor-error" class="notice error" role="alert" hidden></p>
-      </form>
-    </dialog>
+    <!-- include:dialogs -->
     <script type="module" src="/app.js"></script>
   </body>
 </html>

@@ -1,11 +1,11 @@
 # Sites + D1 部署
 
-本專案保留原生 TypeScript Worker 架構，不需要改成 Next.js 或引入前端框架。正式三頁仍在 public/，Worker 與資產由 scripts/build.mjs 建置。
+本專案保留原生 TypeScript Worker 架構，不需要改成 Next.js 或引入前端框架。正式三頁模板仍在 public/，共用片段在 public/partials/，Worker 與 dist/client/ 完整頁面由 scripts/build.mjs 建置。
 
 ## 資料庫與本機的差異
 
-- `migrations/`：既有本機 Wrangler migration 歷史，保留且不重寫。`pnpm setup`、`pnpm db:migrate` 仍只操作本機。
-- `db/schema.ts`、`drizzle.config.ts`、`drizzle/`：Sites 正式建表定義、SQL 與 journal/snapshot。修改正式 schema 後執行 `pnpm db:generate`，審查產物並提交，不重寫已套用檔案。
+- `migrations/`：舊本機 Wrangler migration 歷史，保留且不重寫。既有 DB 完成歷史升級後，會核對 schema 與外鍵並登記 `drizzle/` 初始基準；不重跑建表、不修改應用資料。`pnpm setup`、`pnpm db:migrate` 仍只操作本機。
+- `db/schema.ts`、`drizzle.config.ts`、`drizzle/`：本機與 Sites 共用的建表定義、SQL 與 journal/snapshot。新本機 DB 直接採用這組 migration。修改 schema 後執行 `pnpm db:generate`，審查產物並提交，不重寫已套用檔案。
 - Sites 工作流程將 `drizzle/` 包成 `dist/.openai/drizzle/`，由平台在 Worker 上傳前套用。不要把本機舊 migration 也套用到正式 DB。
 - `src/server/initialize.ts`：首次 API/MCP 請求在 schema 已存在的前提下，以 atomic D1 batch 建立預設資料。settings 最後插入作為完成標記；重複或併發請求不覆寫既有設定，不在請求內建表。
 - 正式 DB 從零帳目、零期初、Alice/Bob 開始，不複製本機 DB、sessions 或測試帳目。初次使用先修改稱呼、分類與匯率，再在第一筆帳目前設定期初欠款。
@@ -36,6 +36,7 @@ pnpm typecheck
 pnpm test
 pnpm test:runtime
 pnpm test:sites
+pnpm test:migrations
 ```
 
 `build:sites` 驗證正式 manifest 並建立 Worker。部署時使用 Sites 技能的 source workflow helper，將精確來源 commit 推送到該 Site 的來源庫，打包 Worker、manifest 與 drizzle migration，再保存版本並部署。來源憑證只經 stdin 傳遞，不寫入檔案、Git 或 shell arguments。GitHub 公開原始碼庫與 Sites 的部署來源庫是不同用途，更新其中一方不表示另一方已發布。

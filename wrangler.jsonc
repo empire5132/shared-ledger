@@ -8,7 +8,7 @@
       "binding": "DB",
       "database_name": "shared-ledger-local",
       "database_id": "local-only",
-      "migrations_dir": "migrations",
+      "migrations_dir": "drizzle",
     },
   ],
 }

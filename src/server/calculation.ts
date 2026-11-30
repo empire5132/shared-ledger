@@ -1,6 +1,9 @@
+import { ValidationError } from "../shared/errors";
+import { limits, decimalPattern } from "../shared/limits";
+import { validateShares } from "../shared/shares";
 export function decimal(value: string): [bigint, bigint] {
-  if (!/^\d{1,12}(\.\d{1,6})?$/.test(value))
-    throw new Error("金額／匯率須為正十進位數，最多六位小數。");
+  if (!new RegExp(decimalPattern).test(value))
+    throw new ValidationError("金額／匯率須為正十進位數，最多六位小數。");
   const [whole, fraction = ""] = value.split(".");
   return [BigInt(whole + fraction), 10n ** BigInt(fraction.length)];
 }
@@ -14,22 +17,14 @@ export function calculate(
   b: number,
   payer: string,
 ) {
-  if (
-    !Number.isSafeInteger(a) ||
-    !Number.isSafeInteger(b) ||
-    a < 0 ||
-    b < 0 ||
-    a + b <= 0 ||
-    a + b > 1000000
-  )
-    throw new Error("份數須為非負整數，合計介於 1 與 1000000。");
-  if (!["A", "B"].includes(payer)) throw new Error("付款人無效。");
+  validateShares(a, b);
+  if (!["A", "B"].includes(payer)) throw new ValidationError("付款人無效。");
   const [an, ad] = decimal(amount),
     [rn, rd] = decimal(rate);
-  if (an <= 0n || rn <= 0n) throw new Error("金額與匯率必須大於 0。");
+  if (an <= 0n || rn <= 0n) throw new ValidationError("金額與匯率必須大於 0。");
   const total = round(an * rn * 100n, ad * rd);
-  if (total <= 0n || total > 1000000000000n)
-    throw new Error("換算金額過小或過大。");
+  if (total <= 0n || total > BigInt(limits.cents))
+    throw new ValidationError("換算金額過小或過大。");
   const shareA = round(total * BigInt(a), BigInt(a + b)),
     shareB = total - shareA;
   return {

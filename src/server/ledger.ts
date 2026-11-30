@@ -1,14 +1,11 @@
+import { validateShares } from "../shared/shares";
 import { calculate, decimal } from "./calculation";
 import type { Env } from "./auth";
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-export function text(value: unknown, max = 200) {
+import { ApiError } from "../shared/errors";
+export { ApiError } from "../shared/errors";
+import { limits } from "../shared/limits";
+import type { Settings, Category, Currency, Entry } from "../shared/types";
+export function text(value: unknown, max: number = limits.defaultText) {
   if (typeof value !== "string" || value.length > max)
     throw new ApiError(400, "文字格式或長度不符。");
   return value.trim();
@@ -20,10 +17,25 @@ export function categoryId(value: unknown): number {
   if (!Number.isSafeInteger(id) || id <= 0) throw new ApiError(400, "分類 ID 須為正整數。");
   return id;
 }
+export async function readSettings(env: Env) {
+  const settings = await env.DB.prepare("SELECT * FROM settings WHERE id=1").first<Settings>();
+  if (!settings) throw new ApiError(503, "帳本尚未初始化。");
+  return settings;
+}
+export async function getConfig(env: Env) {
+  const [settings, categories, currencies] = await Promise.all([
+    readSettings(env), env.DB.prepare("SELECT * FROM categories").all<Category>(),
+    env.DB.prepare("SELECT * FROM currencies").all<Currency>(),
+  ]);
+  return { settings, categories: categories.results.map(category => ({ ...category, name: categoryLabel(category, settings) })), currencies: currencies.results };
+}
+async function resolveCategoryLabel(env: Env, category: Category) {
+  return categoryLabel(category, category.name_mode === "custom" ? {} : await readSettings(env));
+}
 // Explicit display modes act as templates. Custom category names and entry snapshots are literal.
 export function categoryLabel(
-  category: Record<string, any>,
-  settings: Record<string, any>,
+  category: Category,
+  settings: Partial<Settings>,
 ) {
   if (category.name_mode === "participant_a_full")
     return `${settings.name_a || "Alice"} 全出`;
@@ -31,10 +43,8 @@ export function categoryLabel(
     return `${settings.name_b || "Bob"} 全出`;
   return category.name as string;
 }
-export async function balance(env: Env) {
-  const settings = await env.DB.prepare(
-    "SELECT * FROM settings WHERE id=1",
-  ).first();
+export async function balance(env: Env, settings?: Settings) {
+  settings ??= await readSettings(env);
   const sum = await env.DB.prepare(
     "SELECT COALESCE(SUM(impact_cents),0) AS cents FROM entries WHERE deleted_at IS NULL",
   ).first<{ cents: number }>();
@@ -49,19 +59,19 @@ export async function listEntries(
   const args: unknown[] = [];
   if (days) {
     const n = Number(days);
-    if (!Number.isInteger(n) || n < 1 || n > 36600)
+    if (!Number.isInteger(n) || n < 1 || n > limits.queryDays)
       throw new ApiError(400, "天數無效。");
     sql += " AND created_at>=?";
     args.push(new Date(Date.now() - n * 86400000).toISOString());
   }
   if (query) {
     sql += " AND memo LIKE ?";
-    args.push("%" + query.slice(0, 100) + "%");
+    args.push("%" + query.slice(0, limits.query) + "%");
   }
   return (
-    await env.DB.prepare(sql + " ORDER BY created_at DESC LIMIT 2000")
+    await env.DB.prepare(sql + ` ORDER BY created_at DESC LIMIT ${limits.entries}`)
       .bind(...args)
-      .all()
+      .all<Entry>()
   ).results;
 }
 export async function saveEntry(
@@ -71,20 +81,20 @@ export async function saveEntry(
 ) {
   const old = id
     ? await env.DB.prepare(
-        "SELECT * FROM entries WHERE id=? AND deleted_at IS NULL",
-      )
-        .bind(id)
-        .first<Record<string, any>>()
+      "SELECT * FROM entries WHERE id=? AND deleted_at IS NULL",
+    )
+      .bind(id)
+      .first<Entry>()
     : null;
   if (id && !old) throw new ApiError(404, "帳目不存在。");
   const selectedCategoryId = categoryId(input.category_id ?? old?.category_id),
-    currency = text(input.currency ?? old?.currency, 3);
+    currency = text(input.currency ?? old?.currency, limits.currencyCode);
   const category = await env.DB.prepare("SELECT * FROM categories WHERE id=?")
     .bind(selectedCategoryId)
-    .first<Record<string, any>>();
+    .first<Category>();
   const curr = await env.DB.prepare("SELECT * FROM currencies WHERE code=?")
     .bind(currency)
-    .first<Record<string, any>>();
+    .first<Currency>();
   if (
     !category ||
     (!category.active && (!old || old.category_id !== selectedCategoryId)) ||
@@ -92,17 +102,14 @@ export async function saveEntry(
     (!curr.active && (!old || old.currency !== currency))
   )
     throw new ApiError(400, "分類或幣別不存在或已停用。");
-  const sharesA =
-      old && old.category_id === selectedCategoryId ? old.shares_a : category.shares_a,
-    sharesB =
-      old && old.category_id === selectedCategoryId ? old.shares_b : category.shares_b;
-  const settings = await env.DB.prepare("SELECT name_a,name_b FROM settings WHERE id=1").first();
-  const categoryName =
-    old && old.category_id === selectedCategoryId ? old.category_name : categoryLabel(category, settings!);
+  const sameCategory = old?.category_id === selectedCategoryId;
+  const sharesA = sameCategory ? old.shares_a : category.shares_a,
+    sharesB = sameCategory ? old.shares_b : category.shares_b;
+  const categoryName = sameCategory ? old.category_name : await resolveCategoryLabel(env, category);
   const rate = old && old.currency === currency ? old.rate : curr.rate;
   const payer = text(input.payer ?? old?.payer, 1),
-    amount = text(input.amount ?? old?.amount, 30),
-    memo = text(input.memo ?? old?.memo ?? "", 500);
+    amount = text(input.amount ?? old?.amount, limits.decimalText),
+    memo = text(input.memo ?? old?.memo ?? "", limits.memo);
   const values = calculate(amount, rate, sharesA, sharesB, payer);
   const now = new Date().toISOString();
   if (old) {
@@ -134,7 +141,7 @@ export async function saveEntry(
       throw new ApiError(409, "這筆帳已被修改，請重新載入。");
   } else {
     id = crypto.randomUUID();
-    const requestId = text(input.request_id, 100);
+    const requestId = text(input.request_id, limits.requestId);
     if (!requestId) throw new ApiError(400, "缺少防重複識別碼。");
     const existing = await env.DB.prepare(
       "SELECT id FROM entries WHERE request_id=?",
@@ -187,18 +194,17 @@ export async function saveCategory(
   data: Record<string, unknown>,
   id?: string,
 ) {
-  let name = text(data.name, 80);
+  let name = text(data.name, limits.categoryName);
   const a = Number(data.shares_a),
     b = Number(data.shares_b);
   if (!name) throw new ApiError(400, "請輸入名稱。");
-  calculate("1", "1", a, b, "A");
+  validateShares(a, b);
   if (id !== undefined) {
     const numericId = categoryId(id);
-    const existing = await env.DB.prepare("SELECT * FROM categories WHERE id=?").bind(numericId).first();
+    const existing = await env.DB.prepare("SELECT * FROM categories WHERE id=?").bind(numericId).first<Category>();
     if (!existing) throw new ApiError(404, "分類不存在。");
-    const settings = await env.DB.prepare("SELECT name_a,name_b FROM settings WHERE id=1").first();
     // Unchanged automatic labels remain automatic; custom edits become literal.
-    const mode = name === categoryLabel(existing, settings!) ? String(existing.name_mode) : "custom";
+    const mode = name === await resolveCategoryLabel(env, existing) ? String(existing.name_mode) : "custom";
     if (mode !== "custom") name = String(existing.name);
     await env.DB.prepare(
       "UPDATE categories SET name=?,shares_a=?,shares_b=?,active=?,name_mode=? WHERE id=?",
@@ -210,9 +216,9 @@ export async function saveCategory(
   ).bind(name, a, b).first<{ id: number }>();
 }
 export async function saveCurrency(env: Env, data: Record<string, unknown>) {
-  const code = text(data.code, 3).toUpperCase(),
-    name = text(data.name, 30),
-    rate = text(data.rate, 30);
+  const code = text(data.code, limits.currencyCode).toUpperCase(),
+    name = text(data.name, limits.currencyName),
+    rate = text(data.rate, limits.decimalText);
   if (!/^[A-Z]{3}$/.test(code) || !name)
     throw new ApiError(400, "請填寫三碼幣別與名稱。");
   if (decimal(rate)[0] <= 0n) throw new ApiError(400, "匯率須大於 0。");

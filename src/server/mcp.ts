@@ -1,5 +1,8 @@
+import { limits, decimalPattern } from "../shared/limits";
+import { body as readBody } from "./http";
+import { text } from "./ledger";
 import type { Env } from "./auth";
-import { balance, listEntries, saveEntry, removeEntry, categoryLabel } from "./ledger";
+import { balance, listEntries, saveEntry, removeEntry, getConfig } from "./ledger";
 export async function mcp(request: Request, env: Env) {
   const caller = request.headers.get("oai-authenticated-user-id");
   // Trust identity headers only behind Sites' authenticated dispatch.
@@ -8,7 +11,7 @@ export async function mcp(request: Request, env: Env) {
       { error: "MCP requires Sites authentication; disabled in local mode." },
       { status: 401 },
     );
-  const body = (await request.json()) as any;
+  const body = await readBody(request);
   const reply = (result: unknown) =>
     Response.json({ jsonrpc: "2.0", id: body.id, result });
   if (body.method === "server/discover")
@@ -16,8 +19,8 @@ export async function mcp(request: Request, env: Env) {
       supportedVersions: ["2026-07-28"],
       capabilities: { tools: {} },
     });
-  const tools: any[] = [
-    {name:"get_identity",description:"取得目前已由 Sites 驗證的呼叫者 ID，供帳本擁有者設定 MCP 寫入權限。",inputSchema:{type:"object",properties:{}}},
+  const tools: { name: string; description: string; inputSchema: Record<string, unknown> }[] = [
+    { name: "get_identity", description: "取得目前已由 Sites 驗證的呼叫者 ID，供帳本擁有者設定 MCP 寫入權限。", inputSchema: { type: "object", properties: {} } },
     {
       name: "get_balance",
       description: "取得全部歷史欠款。",
@@ -39,12 +42,12 @@ export async function mcp(request: Request, env: Env) {
     },
     {
       name: "list_entries",
-      description: "查詢歷史帳目，最多回傳 2000 筆，未指定 days 時不限日期。",
+      description: `查詢歷史帳目，最多回傳 ${limits.entries} 筆，未指定 days 時不限日期。`,
       inputSchema: {
         type: "object",
         properties: {
-          days: { type: "integer", minimum: 1 },
-          query: { type: "string" },
+          days: { type: "integer", minimum: 1, maximum: limits.queryDays },
+          query: { type: "string", maxLength: limits.query },
         },
       },
     },
@@ -61,12 +64,12 @@ export async function mcp(request: Request, env: Env) {
           properties: {
             id: { type: "string" },
             version: { type: "integer" },
-            request_id: { type: "string" },
+            request_id: { type: "string", maxLength: limits.requestId },
             payer: { type: "string", enum: ["A", "B"] },
-            amount: { type: "string" },
-            currency: { type: "string" },
+            amount: { type: "string", pattern: decimalPattern, maxLength: limits.decimalText },
+            currency: { type: "string", minLength: limits.currencyCode, maxLength: limits.currencyCode },
             category_id: { type: "integer", minimum: 1 },
-            memo: { type: "string" },
+            memo: { type: "string", maxLength: limits.memo },
           },
         },
       },
@@ -83,19 +86,17 @@ export async function mcp(request: Request, env: Env) {
   if (body.method === "tools/list") return reply({ tools });
   if (body.method === "tools/call") {
     try {
-      const args = body.params.arguments || {},
-        name = body.params.name;
+      const params = body.params;
+      if (!params || typeof params !== "object" || Array.isArray(params)) throw Error("Invalid tool parameters.");
+      const { arguments: input, name } = params as Record<string, unknown>;
+      if (input != null && (typeof input !== "object" || Array.isArray(input))) throw Error("Invalid tool arguments.");
+      const args = (input || {}) as Record<string, unknown>;
       let result;
       if (name === "get_identity") result = { caller_id: caller, can_write: canWrite };
       else if (name === "get_balance") result = await balance(env);
       else if (name === "get_config") {
-        const settings = await env.DB.prepare("SELECT name_a,name_b FROM settings WHERE id=1").first();
-        result = {
-          categories: (await env.DB.prepare("SELECT * FROM categories").all())
-            .results.map(category => ({...category,name:categoryLabel(category,settings!)})),
-          currencies: (await env.DB.prepare("SELECT * FROM currencies").all())
-            .results,
-        };
+        const { categories, currencies } = await getConfig(env);
+        result = { categories, currencies };
       }
       else if (name === "get_entry")
         result = await env.DB.prepare(
@@ -107,12 +108,12 @@ export async function mcp(request: Request, env: Env) {
         result = await listEntries(
           env,
           args.days ? String(args.days) : null,
-          args.query,
+          args.query == null ? null : text(args.query, limits.query),
         );
       else if (canWrite && name === "save_entry")
-        result = await saveEntry(env, args, args.id);
+        result = await saveEntry(env, args, args.id == null ? undefined : text(args.id));
       else if (canWrite && name === "delete_entry")
-        result = await removeEntry(env, args.id, args.version);
+        result = await removeEntry(env, text(args.id), args.version);
       else throw Error("Tool unavailable or permission denied.");
       return reply({
         content: [{ type: "text", text: JSON.stringify(result) }],
