@@ -17,6 +17,7 @@ export async function mcp(request: Request, env: Env) {
       capabilities: { tools: {} },
     });
   const tools: any[] = [
+    {name:"get_identity",description:"取得目前已由 Sites 驗證的呼叫者 ID，供帳本擁有者設定 MCP 寫入權限。",inputSchema:{type:"object",properties:{}}},
     {
       name: "get_balance",
       description: "取得全部歷史欠款。",
@@ -85,7 +86,8 @@ export async function mcp(request: Request, env: Env) {
       const args = body.params.arguments || {},
         name = body.params.name;
       let result;
-      if (name === "get_balance") result = await balance(env);
+      if (name === "get_identity") result = { caller_id: caller, can_write: canWrite };
+      else if (name === "get_balance") result = await balance(env);
       else if (name === "get_config") {
         const settings = await env.DB.prepare("SELECT name_a,name_b FROM settings WHERE id=1").first();
         result = {

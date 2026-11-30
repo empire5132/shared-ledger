@@ -21,7 +21,8 @@ try {
       pbkdf2Sync(password, salt, 100000, 32, "sha256").toString("hex"),
     SESSION_SECRET: randomBytes(32).toString("hex"),
   };
-  const statements = readdirSync("migrations").filter(f => f.endsWith(".sql")).sort().map(f => readFileSync("migrations/" + f, "utf8")).join("\n")
+  const migrationDirectory = process.argv.includes("--sites") ? "drizzle" : "migrations";
+  const statements = readdirSync(migrationDirectory).filter(f => f.endsWith(".sql")).sort().map(f => readFileSync(migrationDirectory + "/" + f, "utf8")).join("\n")
     .replace(/--[^\n]*/g, "")
     .split(";")
     .map((s) => s.trim())

@@ -1,0 +1,13 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1796023047956,
+      "tag": "0000_tired_santa_claus",
+      "breakpoints": true
+    }
+  ]
+}

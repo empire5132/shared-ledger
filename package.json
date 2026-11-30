@@ -16,10 +16,15 @@
     "db:migrate": "wrangler d1 migrations apply DB --local",
     "password": "node scripts/setup.mjs --password",
     "restore": "node scripts/restore.mjs",
-    "test:runtime": "node scripts/smoke.mjs"
+    "test:runtime": "node scripts/smoke.mjs",
+    "db:generate": "drizzle-kit generate",
+    "build:sites": "node scripts/build.mjs --sites",
+    "test:sites": "node scripts/smoke.mjs --sites"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20251121.0",
+    "drizzle-kit": "0.31.10",
+    "drizzle-orm": "0.45.2",
     "esbuild": "^0.25.0",
     "typescript": "^5.9.0",
     "wrangler": "^4.50.0"

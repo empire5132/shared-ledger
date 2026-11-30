@@ -1,3 +1,4 @@
+import { currencyOptions, searchCurrencies } from "./currencies";
 export {};
 type Row = Record<string, any>;
 let state: Row,
@@ -320,14 +321,16 @@ function editCategory(c?: Row) {
   preview();
 }
 function editCurrency(c?: Row) {
+  if (!guard()) return;
   edit(
     c ? "調整匯率" : "新增幣別",
+    (c ? "" : '<label>搜尋幣別<input id="currency-search" type="search" placeholder="例如：韓幣、歐元、EUR" autocomplete="off"></label><label>選擇幣別<select id="currency-choice" required></select></label><p class="note" id="currency-search-result" aria-live="polite"></p>') +
     field(
       "幣別代碼",
       "code",
       c?.code || "",
       "text",
-      c ? "readonly" : 'pattern="[A-Za-z]{3}" maxlength="3"',
+      c ? "readonly" : 'pattern="[A-Za-z]{3}" maxlength="3" readonly autocomplete="off"',
     ) +
       field("名稱", "name", c?.name || "") +
       field(
@@ -337,12 +340,48 @@ function editCurrency(c?: Row) {
         "number",
         'min="0.000001" step="any"',
       ) +
-      '<p class="note">只影響新帳目，舊帳使用當時匯率。</p>',
+      '<p class="note">只影響新帳目，舊帳使用當時匯率。清單提供代碼與名稱，不代表央行支援自動匯率；仍可手動填寫匯率。</p>',
     async (data) => {
+      data.code = String(data.code).trim().toUpperCase();
+      if (!c && state.currencies.some((currency: Row) => currency.code === data.code))
+        throw Error("此幣別已存在，請從幣別列表調整匯率。");
       await api("currencies", "POST", data);
     },
   );
+  if (c) return;
+  const form = $<HTMLFormElement>("editor-form"),
+    choice = $<HTMLSelectElement>("currency-choice"),
+    search = $<HTMLInputElement>("currency-search"),
+    code = form.elements.namedItem("code") as HTMLInputElement,
+    label = form.elements.namedItem("name") as HTMLInputElement;
+  const existing = state.currencies.map((currency: Row) => currency.code);
+  const selectCurrency = () => {
+    const manual = choice.value === "other";
+    const selected = currencyOptions.find(currency => currency.code === choice.value);
+    code.readOnly = !manual;
+    code.value = selected?.code || "";
+    label.value = selected?.name || "";
+    code.placeholder = manual ? "例如：CZK" : "選取幣別後自動帶入";
+    label.placeholder = manual ? "輸入幣別名稱" : "選取幣別後自動帶入";
+    if (manual) code.focus();
+  };
+  const filter = () => {
+    const previous = choice.value;
+    const matches = searchCurrencies(search.value, existing);
+    choice.innerHTML = option("", "請選擇幣別") +
+      matches.map(currency => option(currency.code, `${currency.code} · ${currency.name}`)).join("") +
+      option("other", "其他幣別（手動輸入）");
+    if (previous === "other" || matches.some(currency => currency.code === previous)) choice.value = previous;
+    else if (previous) selectCurrency();
+    $("currency-search-result").textContent = matches.length
+      ? `找到 ${matches.length} 種尚未新增的幣別；找不到時可選「其他幣別」。`
+      : "沒有符合的未新增幣別，可選「其他幣別」手動輸入。";
+  };
+  search.oninput = filter;
+  choice.onchange = selectCurrency;
+  filter();
 }
+
 async function estimate() {
   const form = $<HTMLFormElement>("entry-form");
   if (!form || !state) return;

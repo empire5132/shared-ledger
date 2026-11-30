@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { beforeEach, afterEach, describe, it, mock } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { pbkdf2Sync } from "node:crypto";
 import worker from "../src/server/index";
 
@@ -87,6 +87,26 @@ const input = () => ({
   memo: "test",
 });
 describe("ledger API", () => {
+  it("initializes a schema-only Sites database once without overwriting settings", async () => {
+    db.close();
+    db = new DatabaseSync(":memory:");
+    db.exec("PRAGMA foreign_keys=ON");
+    for (const file of readdirSync('drizzle').filter(f=>f.endsWith('.sql')).sort()) db.exec(readFileSync('drizzle/'+file,'utf8'));
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM settings').get()!.n,0);
+    const state = await (await request('/api/state')).json() as any;
+    assert.equal(state.settings.name_a,'Alice');
+    assert.equal(state.cents,0);
+    assert.equal(state.categories.length,5);
+    await login();
+    await request('/api/settings','PATCH',{name_a:'Alex',name_b:'Sam'});
+    const category = await (await request('/api/categories','POST',{name:'交通',shares_a:1,shares_b:1})).json() as any;
+    assert.equal((await request('/api/entries','POST',{...input(),category_id:category.id})).status,201);
+    const again = await (await request('/api/state')).json() as any;
+    assert.equal(again.settings.name_a,'Alex');
+    assert.equal(again.categories.length,6);
+    assert.equal(again.cents,150000);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+  });
   it("allocates increasing numeric category IDs and normalizes browser form IDs", async () => {
     await login();
     const create = () => request("/api/categories", "POST", {name:"新增分類", shares_a:1, shares_b:2});

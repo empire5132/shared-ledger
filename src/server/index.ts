@@ -19,6 +19,7 @@ import {
   saveCurrency,
 } from "./ledger";
 import { mcp } from "./mcp";
+import { ensureLedger } from "./initialize";
 import { refreshRates } from "./exchange-rates";
 function json(data: unknown, status = 200, headers: HeadersInit = {}) {
   return Response.json(data, {
@@ -45,6 +46,7 @@ export default {
       const url = new URL(request.url),
         path = url.pathname,
         method = request.method;
+      if (path.startsWith("/api/") || path === "/mcp") await ensureLedger(env);
       if (path === "/mcp" && method === "POST") return await mcp(request, env);
       if (!path.startsWith("/api/")) {
         const asset = assets[path];

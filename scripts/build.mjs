@@ -44,3 +44,11 @@ await build({
 console.log(
   "Built client assets and Sites-compatible Worker: dist/server/index.js",
 );
+
+if (process.argv.includes('--sites')) {
+  const manifest = JSON.parse(await readFile('.openai/hosting.json','utf8'));
+  if (!manifest.project_id || manifest.d1 !== 'DB' || manifest.static) throw Error('Sites requires project_id, DB binding and Worker output.');
+  await mkdir('dist/.openai', {recursive:true});
+  await writeFile('dist/.openai/hosting.json', JSON.stringify(manifest,null,2)+'\n');
+  console.log('Sites manifest validated; drizzle/ is packaged by the Sites workflow.');
+}
