@@ -1,0 +1,14 @@
+{
+  "name": "shared-ledger",
+  "main": "src/server/index.ts",
+  "compatibility_date": "2025-11-01",
+  "dev": { "port": 8787 },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "shared-ledger-local",
+      "database_id": "local-only",
+      "migrations_dir": "migrations",
+    },
+  ],
+}

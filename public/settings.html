@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>一起記｜共同帳本</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body data-page="settings">
+    <header>
+      <div class="brand">
+        <span class="logo">↔</span>
+        <div>一起記<small>OUR SHARED LEDGER</small></div>
+      </div>
+      <nav aria-label="主導覽">
+        <a href="/">首頁</a><a href="/records.html">紀錄</a
+        ><a href="/settings.html">設定</a>
+      </nav>
+      <div class="lock-bar">
+        <button class="unlock" id="unlock">解鎖編輯</button>
+      </div>
+    </header>
+    <main>
+      <div id="message" class="notice" role="status" hidden></div>
+      <div class="heading">
+        <h1>帳本設定</h1>
+        <span class="view-status" id="status">公開檢視模式</span>
+      </div>
+      <div class="grid">
+        <section class="panel">
+          <div class="toolbar">
+            <h2>分類與分攤比例</h2>
+            <button class="primary" id="add-category">＋ 分類</button>
+          </div>
+          <div id="categories"></div>
+          <p class="note">
+            修改只套用到新帳目；舊帳及目前欠款保持不變，不需新增修正帳目。
+          </p>
+        </section>
+        <section>
+          <div class="panel">
+            <div class="toolbar">
+              <h2>幣別與匯率</h2>
+              <button class="primary" id="add-currency">＋ 幣別</button>
+            </div>
+            <p class="note">結算幣別：TWD 新台幣</p>
+            <button class="secondary" id="refresh-rates">自動抓取</button>
+            <p id="rates-result" class="note" role="status" aria-live="polite">手動取得央行最新可用日資料，更新已啟用外幣；之後持續沿用，不影響舊帳。</p>
+            <div id="currencies"></div>
+            <p class="note">每 1 單位外幣可換多少台幣；調整不影響舊帳。</p>
+          </div>
+          <div class="panel">
+            <h2>帳本管理</h2>
+            <p id="names" class="note"></p>
+            <div class="setting-actions">
+              <button class="secondary" id="edit-names">修改稱呼</button
+              ><button class="secondary" id="opening">設定期初欠款</button>
+            </div>
+            <div class="setting-actions">
+              <a href="/api/export" class="secondary">匯出全部 CSV</a
+              ><a href="/api/backup" class="secondary">完整 JSON 備份</a>
+            </div>
+            <p class="note">
+              期初欠款僅能在第一筆帳目建立前設定。備份不包含共用密碼或工作階段。
+            </p>
+          </div>
+        </section>
+      </div>
+      <footer>
+        <span>一起記 · 兩個人的生活帳本</span><span id="sync">尚未同步</span>
+      </footer>
+    </main>
+    <dialog id="unlock-dialog">
+      <form id="unlock-form">
+        <h2>解鎖共同帳本</h2>
+        <p class="muted">兩人使用同一組密碼，不需要帳號。</p>
+        <label for="password">共用密碼</label
+        ><input
+          id="password"
+          type="password"
+          autocomplete="current-password"
+          required
+        /><label class="check"
+          ><input id="remember" type="checkbox" checked />記住這台裝置 30
+          天</label
+        >
+        <div class="dialog-actions">
+          <button class="secondary" type="button" data-close>取消</button
+          ><button class="primary">解鎖編輯</button>
+        </div>
+        <p id="unlock-error" class="notice error" role="alert" hidden></p>
+      </form>
+    </dialog>
+    <dialog id="editor">
+      <form id="editor-form">
+        <h2 id="editor-title"></h2>
+        <div id="editor-fields"></div>
+        <div class="dialog-actions">
+          <button class="secondary" type="button" data-close>取消</button
+          ><button class="primary" id="save">儲存</button>
+        </div>
+        <p id="editor-error" class="notice error" role="alert" hidden></p>
+      </form>
+    </dialog>
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>

@@ -1,0 +1,11 @@
+# Run npm run setup to generate a LOCAL development password and secrets.
+# Never reuse the demo password in production.
+APP_ORIGIN=http://localhost:8787
+EDIT_PASSWORD_HASH=
+SESSION_SECRET=
+SESSION_TTL_DAYS=30
+# Optional: trusted Site-scoped user ID allowed to write through MCP.
+# Public MCP reads also require a platform-authenticated caller.
+MCP_EDITOR_ID=
+# Only enable behind Sites authenticated dispatch; never on a standalone server.
+SITES_MCP_ENABLED=false

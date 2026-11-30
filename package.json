@@ -1,0 +1,27 @@
+{
+  "name": "shared-ledger",
+  "version": "0.1.0",
+  "private": true,
+  "packageManager": "pnpm@11.25.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "setup": "node scripts/setup.mjs && wrangler d1 migrations apply DB --local",
+    "dev": "node scripts/build.mjs && wrangler dev",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.client.json",
+    "test": "node scripts/test.mjs",
+    "db:migrate": "wrangler d1 migrations apply DB --local",
+    "password": "node scripts/setup.mjs --password",
+    "restore": "node scripts/restore.mjs",
+    "test:runtime": "node scripts/smoke.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251121.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.50.0"
+  }
+}

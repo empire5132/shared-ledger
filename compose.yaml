@@ -1,0 +1,15 @@
+services:
+  ledger:
+    build: .
+    image: shared-ledger:local
+    init: true
+    env_file:
+      - .dev.vars
+    ports:
+      - "127.0.0.1:8787:8787"
+    volumes:
+      - ledger-data:/app/.wrangler/state
+    stop_grace_period: 15s
+
+volumes:
+  ledger-data:

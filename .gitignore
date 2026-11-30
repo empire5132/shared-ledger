@@ -1,0 +1,15 @@
+node_modules/
+.pnpm-store/
+.pnpm-cache/
+dist/
+src/generated/
+.wrangler/
+.dev.vars*
+!.dev.vars.example
+.env*
+!.env.example
+*.sqlite*
+*.db
+coverage/
+.DS_Store
+backups/

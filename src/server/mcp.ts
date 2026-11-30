@@ -1,0 +1,130 @@
+import type { Env } from "./auth";
+import { balance, listEntries, saveEntry, removeEntry, categoryLabel } from "./ledger";
+export async function mcp(request: Request, env: Env) {
+  const caller = request.headers.get("oai-authenticated-user-id");
+  // Trust identity headers only behind Sites' authenticated dispatch.
+  if (env.SITES_MCP_ENABLED !== "true" || !caller)
+    return Response.json(
+      { error: "MCP requires Sites authentication; disabled in local mode." },
+      { status: 401 },
+    );
+  const body = (await request.json()) as any;
+  const reply = (result: unknown) =>
+    Response.json({ jsonrpc: "2.0", id: body.id, result });
+  if (body.method === "server/discover")
+    return reply({
+      supportedVersions: ["2026-07-28"],
+      capabilities: { tools: {} },
+    });
+  const tools: any[] = [
+    {
+      name: "get_balance",
+      description: "取得全部歷史欠款。",
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "get_config",
+      description: "取得分類 ID、份數與幣別設定。",
+      inputSchema: { type: "object", properties: {} },
+    },
+    {
+      name: "get_entry",
+      description: "依帳目 ID 查明細及版本。",
+      inputSchema: {
+        type: "object",
+        properties: { id: { type: "string" } },
+        required: ["id"],
+      },
+    },
+    {
+      name: "list_entries",
+      description: "查詢歷史帳目，最多回傳 2000 筆，未指定 days 時不限日期。",
+      inputSchema: {
+        type: "object",
+        properties: {
+          days: { type: "integer", minimum: 1 },
+          query: { type: "string" },
+        },
+      },
+    },
+  ];
+  const canWrite = !!env.MCP_EDITOR_ID && caller === env.MCP_EDITOR_ID;
+  if (canWrite)
+    tools.push(
+      {
+        name: "save_entry",
+        description:
+          "建立或修改帳目。新增需要 request_id、payer、amount、currency、category_id；修改需 id、version，其餘可省略。amount 使用十進位字串。",
+        inputSchema: {
+          type: "object",
+          properties: {
+            id: { type: "string" },
+            version: { type: "integer" },
+            request_id: { type: "string" },
+            payer: { type: "string", enum: ["A", "B"] },
+            amount: { type: "string" },
+            currency: { type: "string" },
+            category_id: { type: "integer", minimum: 1 },
+            memo: { type: "string" },
+          },
+        },
+      },
+      {
+        name: "delete_entry",
+        description: "軟刪除帳目，須提供 id 與最新 version。",
+        inputSchema: {
+          type: "object",
+          properties: { id: { type: "string" }, version: { type: "integer" } },
+          required: ["id", "version"],
+        },
+      },
+    );
+  if (body.method === "tools/list") return reply({ tools });
+  if (body.method === "tools/call") {
+    try {
+      const args = body.params.arguments || {},
+        name = body.params.name;
+      let result;
+      if (name === "get_balance") result = await balance(env);
+      else if (name === "get_config") {
+        const settings = await env.DB.prepare("SELECT name_a,name_b FROM settings WHERE id=1").first();
+        result = {
+          categories: (await env.DB.prepare("SELECT * FROM categories").all())
+            .results.map(category => ({...category,name:categoryLabel(category,settings!)})),
+          currencies: (await env.DB.prepare("SELECT * FROM currencies").all())
+            .results,
+        };
+      }
+      else if (name === "get_entry")
+        result = await env.DB.prepare(
+          "SELECT * FROM entries WHERE id=? AND deleted_at IS NULL",
+        )
+          .bind(args.id)
+          .first();
+      else if (name === "list_entries")
+        result = await listEntries(
+          env,
+          args.days ? String(args.days) : null,
+          args.query,
+        );
+      else if (canWrite && name === "save_entry")
+        result = await saveEntry(env, args, args.id);
+      else if (canWrite && name === "delete_entry")
+        result = await removeEntry(env, args.id, args.version);
+      else throw Error("Tool unavailable or permission denied.");
+      return reply({
+        content: [{ type: "text", text: JSON.stringify(result) }],
+      });
+    } catch (error) {
+      return reply({
+        isError: true,
+        content: [{ type: "text", text: (error as Error).message }],
+      });
+    }
+  }
+  return Response.json({
+    jsonrpc: "2.0",
+    id: body.id,
+    error: { code: -32601, message: "Method not found" },
+  });
+}
