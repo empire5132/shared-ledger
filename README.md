@@ -12,7 +12,7 @@ pnpm setup
 pnpm dev
 ```
 
-開啟 http://localhost:8787 。請使用這個網址，不再直接以 `file://` 打開 HTML。
+開啟 http://localhost:8787 。
 
 macOS 也可以執行 `./scripts/local.command`（或在 Finder 雙擊）。啟動器優先使用系統 Node／pnpm，找不到時可使用 Codex 已附的執行環境。本機改密碼可執行 `./scripts/local.command password`，不必手動找套件管理器路徑。
 
@@ -24,7 +24,7 @@ macOS 也可以執行 `./scripts/local.command`（或在 Finder 雙擊）。啟�
 
 Docker Desktop 需已開啟且引擎為 Running。容器執行的是本機 Worker／D1 開發環境；Sites 正式部署流程保持獨立。
 
-目前專案已備有 `.dev.vars`。先設定自己的共用密碼，再啟動：
+完成本機初始化、建立 `.dev.vars` 後啟動：
 
 ```sh
 # 若先前本機 pnpm dev 還在執行，先按 Ctrl+C 停止，避免 8787 衝突。
@@ -68,37 +68,25 @@ docker compose up -d --wait
 ```text
 Dockerfile / compose.yaml  本機容器與 D1 持久化設定
 .dockerignore              排除本機秘密與資料
-public/                    三頁 HTML 模板、共用 partials/ 與 styles.css
-src/client/app.ts          啟動與同步協調
-src/client/home.ts         首頁記帳與預覽
-src/client/records.ts      歷史列表與帳目編輯
-src/client/settings.ts     分類、幣別與期初設定
-src/client/shared.ts       API、共用對話框與前端狀態
-src/shared/                資料型別、驗證限制與錯誤類型
-src/server/index.ts        Worker 入口、HTTP 路由與權限檢查
-src/server/session-routes.ts  解鎖、鎖定與嘗試次數限制
-src/server/settings-routes.ts 稱呼與期初餘額
-src/server/exports.ts      JSON 備份與 CSV 匯出
-src/server/http.ts         HTTP 回應與請求解析
-src/server/ledger.ts       記帳與設定服務、D1 存取
-src/server/calculation.ts  BigInt 分子／分母、貨幣取位
-src/server/auth.ts         密碼與 Cookie 工作階段
-src/server/mcp.ts          Sites MCP 入口（本機預設關閉）
-migrations/                舊本機 DB 升級歷史（保留，不重寫）
-drizzle/                   本機與 Sites 共用的新 schema migration
-db/schema.ts               schema 定義
-scripts/                   建置、初始化、改密碼、備份還原
-tests/                     計算及 API 整合測試
-design/                    原始三頁靜態設計稿
+public/                    三頁 HTML 模板、共用片段與 CSS
+src/client/                前端頁面互動、表單與同步
+src/server/                Worker、API、記帳服務與權限檢查
+src/shared/                共用資料型別、驗證限制與錯誤類型
+migrations/                舊本機資料庫的升級 SQL
+drizzle/                   本機與 Sites 共用的 schema migration
+db/                        資料庫 schema 定義
+scripts/                   建置、初始化、資料庫管理與驗證工具
+tests/                     自動化測試
+design/                    靜態設計稿，供外觀參考
 .dev.vars                  本機秘密值，不提交 Git
 .dev.vars.example          可提交的設定名稱範本
-.wrangler/state/           本機 D1 資料，不提交 Git
-dist/server/index.js       Worker 建置產物，不手動編輯
-dist/client/               已展開共用片段的三頁 HTML 與前端資產
-.openai/hosting.example.json  新 Site 的部署設定範本
+.wrangler/                 本機 D1 資料與開發工具狀態，不提交 Git
+dist/server/               後端 Worker 建置產物
+dist/client/               前端 HTML、CSS 與 JavaScript 建置產物
+.openai/                   Sites 部署設定與範本
 ```
 
-原始設計稿僅保留在 `design/`。正式頁面來源是 `public/` 的三個模板，共用片段位於 `public/partials/`；建置會輸出完整頁面至 `dist/client/` 並嵌入 Worker，請勿直接用 file:// 開啟模板。
+頁面外觀修改 `public/`，互動邏輯修改 `src/client/`。`design/` 不參與建置；`dist/` 由建置產生，不手動編輯或提交 Git。
 
 ## 資料表總覽
 
@@ -117,7 +105,7 @@ dist/client/               已展開共用片段的三頁 HTML 與前端資產
 
 共用密碼雜湊 `EDIT_PASSWORD_HASH` 與 `SESSION_SECRET` 不在上述資料表內，存於本機未追蹤的 `.dev.vars` 或 Sites 正式秘密設定。
 
-此外，資料庫工具可能建立系統表，這些不是業務資料表，也不應手動編輯：
+資料庫工具另有以下系統表，不應手動編輯：
 
 | 資料表 | 用途 |
 |---|---|
@@ -202,28 +190,18 @@ GitHub MCP 是 agent 操作 GitHub 的連線，不會開啟此帳本的 Sites MC
 
 頁面顯示匯率來源、資料日期及抓取時間，超過七天會提醒；最新可取得日資料不保證是今日或即時報價。抓取逾時、來源失敗或格式異常時不更新資料。手動編輯仍可用，會清除央行來源標記及日期。更新匯率不重算舊帳，不改變現行欠款；之後新增帳目保存新的匯率快照。
 
-新增欄位由 migration 建立；既有本機環境請重新執行啟動器（會自動套用 migrations），或執行 `pnpm db:migrate` 後重啟。備份保留來源欄位，舊版備份缺少欄位時以 NULL 還原。匯率失敗時保留原值；部署後的來源連線檢查見 SITES_DEPLOYMENT.md。
+## 資料庫管理
 
-## 分類識別碼
+分類使用自動遞增的整數 ID，改名不改 ID；帳目保存分類關聯與當時的名稱、份數及匯率快照。
 
-分類 `categories.id` 使用 SQLite `INTEGER PRIMARY KEY AUTOINCREMENT`，由 DB 自動配發正整數。改名不改 ID，不重新排列或重用已刪除的編號；帳目的 `category_id` 為對應整數外鍵。API 回傳數字，表單送出的數字字串會正規化後驗證；MCP 的 category_id 使用 integer。
+`pnpm setup` 會初始化或升級本機資料庫，也可單獨執行 `pnpm db:migrate`。新資料庫使用 `drizzle/`，舊資料庫會先完成必要升級；不需手動執行 SQL。已套用的 migration 不應修改。
 
-migration `0004_numeric_category_ids.sql` 依原分類順序建立數字映射，同步遷移全部帳目（含軟刪除）的分類關聯，保留歷史名稱、比例、金額及時間。原本的「某人全出」自動名稱改以 `name_mode`（custom／participant_a_full／participant_b_full）控制，不依賴 ID。自訂改名後採 custom，保留字面名稱。
-
-新完整備份格式為 shared-ledger-v2，包含數字分類 ID 及 name_mode；還原仍接受舊版 v1，會轉換舊文字 ID 與帳目關聯，保留歷史快照。執行還原前須先套用全部 migrations。
-
-## Sites 部署準備
-
-Sites 的建置、正式 D1 schema、環境設定及維運限制見 [SITES_DEPLOYMENT.md](SITES_DEPLOYMENT.md)。本機與正式環境共同使用 `db/schema.ts` 與 `drizzle/`；本機既有 `migrations/` 保留供舊 DB 升級。執行 `pnpm build:sites` 建置，`pnpm test:sites` 驗證空的正式 schema 初始化及記帳流程。
+完整備份格式為 `shared-ledger-v2`，還原也接受舊版 v1 並轉換分類關聯。執行還原前須先套用全部 migrations。
 
 ## 搜尋新增幣別
 
 設定頁新增幣別可用中文名稱、三碼代碼或常見別名（例如「韓幣」）搜尋內建 22 種外幣清單。選取後自動帶入代碼與名稱，已新增幣別不再列入選項；選「其他幣別」可手動輸入三碼代碼與名稱。匯率仍需填寫，新增後可視來源支援情況使用「自動抓取」。清單收錄不代表央行 API 一定提供該幣別匯率。既有幣別仍從列表調整，代碼固定；新增時輸入既有代碼會提示，避免覆寫既有設定。
 
-## 新帳本預設分類
+## 預設分類
 
-新帳本只建立「餐飲」「日用品」「房租」，不再預設建立兩個全出分類。既有分類與帳目不會刪除或停用，舊全出分類的自動名稱仍相容。需要時可自行新增 1：0 或 0：1 分攤的分類。Sites 首次初始化與全新本機／Docker DB 均採此預設；本機歷史 SQL 保持不變。`scripts/migrate-local.mjs` 對新 DB 直接套用共用的 `drizzle/`，初始資料與 Sites 一樣由 `ensureLedger()` 建立；舊 DB 先完成歷史 migration，核對欄位與外鍵後登記共用 schema 基準，再套用後續 migration，不刪除或重建應用資料。
-
-## 重構後的共用邏輯
-
-HTTP 與 MCP 共用 `getConfig()` 讀取及解析設定。份數驗證集中於 `src/shared/shares.ts`，供前後端共用。前端刷新由 `src/client/refresh.ts` 合併並行的背景讀取；儲存後若有舊讀取進行中，會排入下一次刷新，避免顯示儲存前的結果。`pnpm test:migrations` 使用獨立暫存 D1 驗證全新初始化、舊 DB 銜接及重跑時資料不變。
+新帳本提供「餐飲」「日用品」「房租」。可在設定頁新增、修改或停用分類；需要單方負擔時，設定份數為 1：0 或 0：1。
